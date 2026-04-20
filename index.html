@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fraud Account Hotspot Map — India KYC Analysis</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #F3F4F6;
+    --surface: #111318;
+    --surface2: #181c23;
+    --border: rgba(255,255,255,0.07);
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --accent: #f97316;
+    --map-water: #dde3ec;
+  }
+
+  body {
+    font-family: 'IBM Plex Sans', sans-serif;
+    background: var(--bg);
+    color: #1f2937;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  header {
+    padding: 20px 32px 16px;
+    border-bottom: 1px solid #e5e7eb;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    flex-wrap: wrap;
+    background: #F3F4F6;
+  }
+
+  .header-left h1 {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #ea6500;
+    margin-bottom: 4px;
+  }
+
+  .header-left p {
+    font-size: 22px;
+    font-weight: 300;
+    color: #1f2937;
+    letter-spacing: -0.02em;
+  }
+
+  .stats-row { display: flex; gap: 24px; flex-wrap: wrap; }
+  .stat { text-align: right; }
+
+  .stat-val {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 20px;
+    font-weight: 500;
+    color: #1f2937;
+  }
+
+  .stat-label {
+    font-size: 11px;
+    color: #6b7280;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    height: calc(100vh - 85px);
+    min-height: 600px;
+  }
+
+  .map-container {
+    position: relative;
+    overflow: hidden;
+    background: var(--map-water);
+    cursor: grab;
+  }
+
+  .map-container:active { cursor: grabbing; }
+  #map-svg { width: 100%; height: 100%; display: block; }
+
+  .controls {
+    position: absolute;
+    bottom: 24px;
+    left: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .ctrl-btn {
+    width: 36px;
+    height: 36px;
+    background: #ffffff;
+    border: 1px solid #d1d5db;
+    color: #374151;
+    font-size: 18px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    transition: background 0.15s;
+    user-select: none;
+  }
+
+  .ctrl-btn:hover { background: #f9fafb; }
+
+  .zoom-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: #6b7280;
+    text-align: center;
+    padding: 4px 0;
+  }
+
+  .tooltip {
+    position: absolute;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    min-width: 210px;
+    z-index: 100;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+
+  .tooltip.visible { opacity: 1; }
+
+  .tt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+
+  .tt-pincode {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+  }
+
+  .tt-tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 4px;
+    letter-spacing: 0.08em;
+  }
+
+  .tt-tag.jio { background: rgba(99,102,241,0.2); color: #818cf8; border: 1px solid rgba(99,102,241,0.35); }
+  .tt-tag.uco { background: rgba(20,184,166,0.2); color: #2dd4bf; border: 1px solid rgba(20,184,166,0.35); }
+
+  .tt-area { font-size: 15px; font-weight: 500; color: var(--text); margin-bottom: 2px; }
+  .tt-state { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+
+  .tt-accounts {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 22px;
+    font-weight: 500;
+    margin-bottom: 2px;
+  }
+
+  .tt-pct { font-size: 12px; color: var(--muted); }
+
+  .tt-bar {
+    margin-top: 10px;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .tt-bar-fill { height: 100%; border-radius: 2px; transition: width 0.3s; }
+
+  .sidebar {
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .sidebar-header {
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--border);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .legend {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .legend-title {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 10px;
+  }
+
+  .legend-items { display: flex; flex-direction: column; gap: 8px; }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--text);
+  }
+
+  .legend-circle { border-radius: 50%; flex-shrink: 0; opacity: 0.85; }
+
+  .hotspot-list { flex: 1; overflow-y: auto; padding: 0; }
+  .hotspot-list::-webkit-scrollbar { width: 4px; }
+  .hotspot-list::-webkit-scrollbar-track { background: transparent; }
+  .hotspot-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .hotspot-item {
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.12s;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .hotspot-item:hover { background: var(--surface2); }
+  .hotspot-item.active { background: rgba(249,115,22,0.08); border-left: 2px solid var(--accent); }
+
+  .hi-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .hi-content { flex: 1; min-width: 0; }
+
+  .hi-area {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hi-sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+    font-weight: 500;
+    padding: 1px 5px;
+    border-radius: 3px;
+    letter-spacing: 0.06em;
+    flex-shrink: 0;
+  }
+
+  .tag.jio { background: rgba(99,102,241,0.2); color: #818cf8; border: 1px solid rgba(99,102,241,0.3); }
+  .tag.uco { background: rgba(20,184,166,0.2); color: #2dd4bf; border: 1px solid rgba(20,184,166,0.3); }
+
+  .hi-count { font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; flex-shrink: 0; }
+
+  .rank-badge {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    width: 18px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  .instructions {
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: #9ca3af;
+    line-height: 1.6;
+  }
+
+  .pulse-ring { animation: pulse 2.5s ease-out infinite; }
+
+  @keyframes pulse {
+    0% { r: 0; opacity: 0.6; }
+    100% { r: 40; opacity: 0; }
+  }
+
+  @media (max-width: 768px) {
+    .main { grid-template-columns: 1fr; grid-template-rows: 60vh auto; }
+    .sidebar { height: auto; }
+    .hotspot-list { max-height: 300px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <h1>KYC Location Intelligence</h1>
+    <p>Geographic Analysis</p>
+  </div>
+  <div class="stats-row">
+    <div class="stat">
+      <div class="stat-val">2,24,492</div>
+      <div class="stat-label">Total fraud accounts</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val">48</div>
+      <div class="stat-label">Hotspot locations</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val">200+</div>
+      <div class="stat-label">Accounts threshold</div>
+    </div>
+  </div>
+</header>
+
+<div class="main">
+  <div class="map-container" id="mapContainer">
+    <svg id="map-svg" role="img" aria-label="India map showing fraud account hotspots"></svg>
+
+    <div class="controls">
+      <button class="ctrl-btn" id="zoomIn" title="Zoom in">+</button>
+      <div class="zoom-label" id="zoomLabel">1×</div>
+      <button class="ctrl-btn" id="zoomOut" title="Zoom out">−</button>
+      <button class="ctrl-btn" id="resetView" title="Reset view" style="margin-top:4px; font-size:13px;">⌂</button>
+    </div>
+
+    <div class="tooltip" id="tooltip">
+      <div class="tt-header">
+        <div class="tt-pincode" id="tt-pin"></div>
+        <div class="tt-tag" id="tt-tag"></div>
+      </div>
+      <div class="tt-area" id="tt-area"></div>
+      <div class="tt-state" id="tt-state"></div>
+      <div class="tt-accounts" id="tt-acc"></div>
+      <div class="tt-pct" id="tt-pct"></div>
+      <div class="tt-bar"><div class="tt-bar-fill" id="tt-bar"></div></div>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div class="sidebar-header">All hotspots — descending by volume</div>
+
+    <div class="legend">
+      <div class="legend-title">Accounts per location</div>
+      <div class="legend-items">
+        <div class="legend-item">
+          <div class="legend-circle" style="width:7px;height:7px;background:#facc15;"></div>
+          <span>200 – 300 accounts</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-circle" style="width:10px;height:10px;background:#fb923c;"></div>
+          <span>300 – 500 accounts</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-circle" style="width:13px;height:13px;background:#ef4444;"></div>
+          <span>500 – 900 accounts</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-circle" style="width:16px;height:16px;background:#7f1d1d;"></div>
+          <span>900+ accounts</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hotspot-list" id="hotspotList"></div>
+
+    <div class="instructions">
+      Scroll or pinch to zoom · Drag to pan · Click any marker or list item to focus
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+const JIO_HOTSPOTS = [
+  { pincode: '251315', area: 'Jansath / Miranpur', district: 'Muzaffarnagar', state: 'Uttar Pradesh', accounts: 1522, lat: 29.38, lon: 77.72 },
+  { pincode: '282001', area: 'Agra City', district: 'Agra', state: 'Uttar Pradesh', accounts: 1103, lat: 27.18, lon: 78.01 },
+  { pincode: '783330', area: 'Fakirganj / Lakhipur', district: 'Dhubri', state: 'Assam', accounts: 1047, lat: 25.95, lon: 89.82 },
+  { pincode: '282005', area: 'Dayal Bagh, New Agra', district: 'Agra', state: 'Uttar Pradesh', accounts: 1018, lat: 27.21, lon: 77.99 },
+  { pincode: '202001', area: 'Aligarh City', district: 'Aligarh', state: 'Uttar Pradesh', accounts: 779, lat: 27.88, lon: 78.08 },
+  { pincode: '261001', area: 'Sitapur City', district: 'Sitapur', state: 'Uttar Pradesh', accounts: 740, lat: 27.56, lon: 80.68 },
+  { pincode: '152024', area: 'Jalalabad (W)', district: 'Firozpur', state: 'Punjab', accounts: 711, lat: 30.60, lon: 74.24 },
+  { pincode: '110025', area: 'Abul Fazal Enclave', district: 'South Delhi', state: 'Delhi', accounts: 703, lat: 28.55, lon: 77.25 },
+  { pincode: '122508', area: 'Baded / Badli', district: 'Gurugram', state: 'Haryana', accounts: 687, lat: 28.39, lon: 77.07 },
+  { pincode: '250001', area: 'Meerut Cantt', district: 'Meerut', state: 'Uttar Pradesh', accounts: 641, lat: 28.98, lon: 77.71 },
+  { pincode: '803101', area: 'Bihar Sharif', district: 'Nalanda', state: 'Bihar', accounts: 602, lat: 25.20, lon: 85.52 },
+  { pincode: '241001', area: 'Hardoi', district: 'Hardoi', state: 'Uttar Pradesh', accounts: 566, lat: 27.40, lon: 80.12 },
+  { pincode: '201301', area: 'Noida Sector area', district: 'Gautam Buddha Nagar', state: 'Uttar Pradesh', accounts: 543, lat: 28.58, lon: 77.34 },
+  { pincode: '742235', area: 'Murshidabad', district: 'Murshidabad', state: 'West Bengal', accounts: 499, lat: 24.18, lon: 88.27 },
+  { pincode: '794104', area: 'Phulbari', district: 'West Garo Hills', state: 'Meghalaya', accounts: 486, lat: 25.52, lon: 90.22 },
+  { pincode: '209727', area: 'Kannauj', district: 'Kannauj', state: 'Uttar Pradesh', accounts: 462, lat: 27.06, lon: 79.92 },
+  { pincode: '421302', area: 'Ambivali / Kalyan', district: 'Thane', state: 'Maharashtra', accounts: 442, lat: 19.22, lon: 73.22 },
+  { pincode: '242001', area: 'Shahjahanpur', district: 'Shahjahanpur', state: 'Uttar Pradesh', accounts: 442, lat: 27.88, lon: 79.90 },
+  { pincode: '122105', area: 'Baghanki', district: 'Gurugram', state: 'Haryana', accounts: 440, lat: 28.27, lon: 76.98 },
+  { pincode: '283203', area: 'Firozabad', district: 'Firozabad', state: 'Uttar Pradesh', accounts: 417, lat: 27.15, lon: 78.39 },
+  { pincode: '110044', area: 'Tughlakabad', district: 'South Delhi', state: 'Delhi', accounts: 414, lat: 28.49, lon: 77.29 },
+  { pincode: '401208', area: 'Vasai East', district: 'Palghar', state: 'Maharashtra', accounts: 413, lat: 19.38, lon: 72.84 },
+  { pincode: '247551', area: 'Nagal', district: 'Saharanpur', state: 'Uttar Pradesh', accounts: 404, lat: 29.66, lon: 77.72 },
+  { pincode: '364710', area: 'Botad', district: 'Botad', state: 'Gujarat', accounts: 395, lat: 22.17, lon: 71.67 },
+  { pincode: '781308', area: 'Kamrup area', district: 'Kamrup', state: 'Assam', accounts: 392, lat: 26.10, lon: 91.38 },
+  { pincode: '281001', area: 'Mathura City', district: 'Mathura', state: 'Uttar Pradesh', accounts: 383, lat: 27.49, lon: 77.67 },
+  { pincode: '209801', area: 'Unnao', district: 'Unnao', state: 'Uttar Pradesh', accounts: 382, lat: 26.54, lon: 80.49 },
+  { pincode: '742308', area: 'Raninagar', district: 'Murshidabad', state: 'West Bengal', accounts: 374, lat: 24.22, lon: 88.32 },
+  { pincode: '783129', area: 'Lakhipur', district: 'Goalpara', state: 'Assam', accounts: 373, lat: 26.01, lon: 90.50 },
+  { pincode: '152116', area: 'Abohar', district: 'Firozpur', state: 'Punjab', accounts: 362, lat: 30.14, lon: 74.20 },
+  { pincode: '401209', area: 'Vasai / Palghar', district: 'Palghar', state: 'Maharashtra', accounts: 357, lat: 19.36, lon: 72.82 },
+  { pincode: '783127', area: 'Dhubri area', district: 'Dhubri', state: 'Assam', accounts: 354, lat: 26.02, lon: 89.98 },
+  { pincode: '250002', area: 'Meerut City', district: 'Meerut', state: 'Uttar Pradesh', accounts: 335, lat: 28.96, lon: 77.70 },
+  { pincode: '781136', area: 'Kamrup', district: 'Kamrup', state: 'Assam', accounts: 329, lat: 26.15, lon: 91.42 },
+  { pincode: '262802', area: 'Lakhimpur Kheri', district: 'Lakhimpur Kheri', state: 'Uttar Pradesh', accounts: 320, lat: 27.95, lon: 80.78 },
+  { pincode: '262723', area: 'Kheri area', district: 'Lakhimpur Kheri', state: 'Uttar Pradesh', accounts: 315, lat: 28.02, lon: 80.70 },
+  { pincode: '121004', area: 'Ballabgarh', district: 'Faridabad', state: 'Haryana', accounts: 310, lat: 28.34, lon: 77.33 },
+  { pincode: '322023', area: 'Sawai Madhopur', district: 'Sawai Madhopur', state: 'Rajasthan', accounts: 308, lat: 26.02, lon: 76.35 },
+  { pincode: '152123', area: 'Firozpur area', district: 'Firozpur', state: 'Punjab', accounts: 308, lat: 30.93, lon: 74.59 },
+  { pincode: '303908', area: 'Dudu / Jaipur outskirts', district: 'Jaipur', state: 'Rajasthan', accounts: 301, lat: 26.68, lon: 75.48 },
+].map(d => ({ ...d, source: 'JIO' }));
+
+const UCO_HOTSPOTS = [
+  { pincode: '', area: 'Ramanathapuram', district: 'Ramanathapuram', state: 'Tamil Nadu', accounts: 201, lat: 9.369088, lon: 78.830746 },
+  { pincode: '', area: 'Kakching', district: 'Kakching', state: 'Manipur', accounts: 268, lat: 24.497636, lon: 93.985763 },
+  { pincode: '', area: 'Imphal', district: 'Imphal', state: 'Manipur', accounts: 273, lat: 24.785366, lon: 93.936252 },
+  { pincode: '', area: 'Datia', district: 'Datia', state: 'Madhya Pradesh', accounts: 238, lat: 25.669968, lon: 78.455956 },
+  { pincode: '', area: 'Morija', district: 'Jaipur', state: 'Rajasthan', accounts: 238, lat: 27.15814, lon: 75.75348 },
+  { pincode: '', area: 'Barmer', district: 'Barmer', state: 'Rajasthan', accounts: 202, lat: 25.748946, lon: 71.412679 },
+  { pincode: '', area: 'Nanakmatta', district: 'Udham Singh Nagar', state: 'Uttarakhand', accounts: 310, lat: 28.940554, lon: 79.815268 },
+  { pincode: '', area: 'Sawai Madhopur', district: 'Sawai Madhopur', state: 'Rajasthan', accounts: 244, lat: 26.027002, lon: 76.354807 },
+].map(d => ({ ...d, source: 'UCO' }));
+
+const ALL_HOTSPOTS = [...JIO_HOTSPOTS, ...UCO_HOTSPOTS].sort((a, b) => b.accounts - a.accounts);
+const TOTAL = 224492;
+const MAX_ACC = Math.max(...ALL_HOTSPOTS.map(d => d.accounts));
+
+function getColor(accounts) {
+  if (accounts >= 900) return '#7f1d1d';
+  if (accounts >= 500) return '#ef4444';
+  if (accounts >= 300) return '#fb923c';
+  return '#facc15';
+}
+
+function getRadius(accounts) {
+  return 4 + (accounts / MAX_ACC) * 22;
+}
+
+function makeId(d) {
+  return d.pincode ? d.pincode : `${d.lat}_${d.lon}`;
+}
+
+const container = document.getElementById('mapContainer');
+const svg = d3.select('#map-svg');
+let width, height;
+
+const zoom = d3.zoom()
+  .scaleExtent([0.8, 12])
+  .on('zoom', (event) => {
+    g.attr('transform', event.transform);
+    document.getElementById('zoomLabel').textContent = event.transform.k.toFixed(1) + '×';
+  });
+
+svg.call(zoom);
+
+const g = svg.append('g');
+const gMap = g.append('g');
+const gCircles = g.append('g');
+
+let projection, pathGen;
+
+function init() {
+  width = container.clientWidth;
+  height = container.clientHeight;
+  svg.attr('viewBox', `0 0 ${width} ${height}`);
+
+  projection = d3.geoMercator()
+    .center([82.5, 22])
+    .scale(Math.min(width, height) * 1.5)
+    .translate([width / 2, height / 2]);
+
+  pathGen = d3.geoPath().projection(projection);
+
+  d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-10m.json').then(world => {
+    const countries = topojson.feature(world, world.objects.countries);
+    const india = countries.features.find(f => f.id === '356');
+    const neighbors = countries.features.filter(f =>
+      ['50','524','586','144','64','104','156'].includes(String(f.id))
+    );
+
+    gMap.selectAll('.neighbor')
+      .data(neighbors)
+      .join('path')
+      .attr('d', pathGen)
+      .attr('fill', '#c9d0db')
+      .attr('stroke', '#b0bac8')
+      .attr('stroke-width', 0.5);
+
+    gMap.append('path')
+      .datum(india)
+      .attr('d', pathGen)
+      .attr('fill', '#e2e8f0')
+      .attr('stroke', '#94a3b8')
+      .attr('stroke-width', 1);
+
+    drawCircles();
+    buildSidebar();
+  });
+}
+
+function drawCircles() {
+  gCircles.selectAll('*').remove();
+
+  ALL_HOTSPOTS.forEach((d) => {
+    const [x, y] = projection([d.lon, d.lat]);
+    const r = getRadius(d.accounts);
+    const color = getColor(d.accounts);
+    const id = makeId(d);
+
+    const grp = gCircles.append('g')
+      .attr('data-id', id)
+      .style('cursor', 'pointer');
+
+    grp.append('circle')
+      .attr('cx', x).attr('cy', y)
+      .attr('r', r * 0.8)
+      .attr('fill', 'none')
+      .attr('stroke', color)
+      .attr('stroke-width', 1)
+      .attr('opacity', 0.3)
+      .style('animation', `pulse ${2 + Math.random()}s ease-out ${Math.random() * 2}s infinite`);
+
+    grp.append('circle')
+      .attr('cx', x).attr('cy', y)
+      .attr('r', r)
+      .attr('fill', color)
+      .attr('opacity', 0.75)
+      .attr('stroke', color)
+      .attr('stroke-width', 0.5);
+
+    grp.append('circle')
+      .attr('cx', x).attr('cy', y)
+      .attr('r', r * 0.4)
+      .attr('fill', 'white')
+      .attr('opacity', 0.35);
+
+    grp
+      .on('mousemove', (event) => showTooltip(event, d))
+      .on('mouseleave', hideTooltip)
+      .on('click', () => focusHotspot(id));
+  });
+}
+
+const tooltip = document.getElementById('tooltip');
+
+function showTooltip(event, d) {
+  const color = getColor(d.accounts);
+  const tagEl = document.getElementById('tt-tag');
+  tagEl.textContent = d.source;
+  tagEl.className = 'tt-tag ' + d.source.toLowerCase();
+
+  document.getElementById('tt-pin').textContent = d.pincode || '';
+  document.getElementById('tt-area').textContent = d.area;
+  document.getElementById('tt-state').textContent = `${d.district}, ${d.state}`;
+  document.getElementById('tt-acc').textContent = d.accounts.toLocaleString('en-IN');
+  document.getElementById('tt-acc').style.color = color;
+  document.getElementById('tt-pct').textContent = `${((d.accounts / TOTAL) * 100).toFixed(2)}% of total fraud accounts`;
+  document.getElementById('tt-bar').style.background = color;
+  document.getElementById('tt-bar').style.width = `${(d.accounts / MAX_ACC) * 100}%`;
+
+  const rect = container.getBoundingClientRect();
+  let tx = event.clientX - rect.left + 16;
+  let ty = event.clientY - rect.top + 16;
+  if (tx + 230 > width) tx = event.clientX - rect.left - 246;
+  if (ty + 175 > height) ty = event.clientY - rect.top - 185;
+
+  tooltip.style.left = tx + 'px';
+  tooltip.style.top = ty + 'px';
+  tooltip.classList.add('visible');
+}
+
+function hideTooltip() {
+  tooltip.classList.remove('visible');
+}
+
+function focusHotspot(id) {
+  const d = ALL_HOTSPOTS.find(h => makeId(h) === id);
+  if (!d) return;
+
+  const [x, y] = projection([d.lon, d.lat]);
+  const scale = 4;
+  svg.transition().duration(600).call(
+    zoom.transform,
+    d3.zoomIdentity.translate(width / 2 - x * scale, height / 2 - y * scale).scale(scale)
+  );
+
+  document.querySelectorAll('.hotspot-item').forEach(el => el.classList.remove('active'));
+  const listItem = document.querySelector(`[data-list-id="${id}"]`);
+  if (listItem) {
+    listItem.classList.add('active');
+    listItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function buildSidebar() {
+  const list = document.getElementById('hotspotList');
+  ALL_HOTSPOTS.forEach((d, i) => {
+    const color = getColor(d.accounts);
+    const id = makeId(d);
+    const item = document.createElement('div');
+    item.className = 'hotspot-item';
+    item.setAttribute('data-list-id', id);
+    item.innerHTML = `
+      <span class="rank-badge">${i + 1}</span>
+      <div class="hi-dot" style="background:${color};"></div>
+      <div class="hi-content">
+        <div class="hi-area">${d.area}</div>
+        <div class="hi-sub">
+          <span>${d.district}, ${d.state}</span>
+          <span class="tag ${d.source.toLowerCase()}">${d.source}</span>
+        </div>
+      </div>
+      <div class="hi-count" style="color:${color};">${d.accounts.toLocaleString('en-IN')}</div>
+    `;
+    item.addEventListener('click', () => focusHotspot(id));
+    list.appendChild(item);
+  });
+}
+
+document.getElementById('zoomIn').addEventListener('click', () => {
+  svg.transition().duration(300).call(zoom.scaleBy, 1.5);
+});
+document.getElementById('zoomOut').addEventListener('click', () => {
+  svg.transition().duration(300).call(zoom.scaleBy, 0.67);
+});
+document.getElementById('resetView').addEventListener('click', () => {
+  svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity);
+  document.querySelectorAll('.hotspot-item').forEach(el => el.classList.remove('active'));
+});
+
+window.addEventListener('resize', () => {
+  width = container.clientWidth;
+  height = container.clientHeight;
+  svg.attr('viewBox', `0 0 ${width} ${height}`);
+});
+
+init();
+</script>
+
+<style>
+@keyframes pulse {
+  0% { r: 0; opacity: 0.5; }
+  70% { opacity: 0.15; }
+  100% { r: 40px; opacity: 0; }
+}
+</style>
+</body>
+</html>
